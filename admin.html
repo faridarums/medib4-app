@@ -567,6 +567,7 @@ async function renderQuestionsTab(el) {
           <option value="">همه دوره‌ها</option>
           ${coursesCache.map(c => `<option value="${c.id}" ${selectedCourseFilter===c.id?'selected':''}>${escapeHTML(c.title)}</option>`).join("")}
         </select>
+        <button type="button" class="btn btn-ghost" onclick="copyAllQuestions()">کپی تمام سوالات</button>
         <button type="button" class="btn btn-ghost danger" onclick="deleteAllQuestionsForSelectedCourse()">حذف تمام سوالات این درس</button>
       </div>
     </div>
@@ -784,6 +785,65 @@ function parseBulkPlainText(raw) {
   });
 
   return { questions, errors };
+}
+
+async function copyAllQuestions() {
+  try {
+    const allQuestions = await api("/api/admin/questions");
+    if (!Array.isArray(allQuestions) || !allQuestions.length) {
+      return showAlert("هیچ سوالی برای کپی کردن وجود ندارد.");
+    }
+
+    const courseMap = new Map(coursesCache.map(c => [c.id, c.title]));
+    const groups = new Map();
+
+    for (const q of allQuestions) {
+      const key = q.course_id || "بدون درس";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(q);
+    }
+
+    const blocks = [];
+
+    for (const [courseId, questions] of groups) {
+      for (const q of questions) {
+        const options = Array.isArray(q.options) ? q.options : [];
+        const answer = Number(q.answer) || 0;
+        const optionLines = options.map((opt, i) => (i === answer ? "*" : "") + String(opt ?? "").trim());
+
+        let block = [
+          String(q.question ?? "").trim(),
+          ...optionLines
+        ];
+
+        if (q.explanation && String(q.explanation).trim()) {
+          block.push("توضیح: " + String(q.explanation).trim());
+        }
+
+        blocks.push(block.join("\n"));
+      }
+    }
+
+    const output = blocks.join("\n\n").trim();
+
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(output);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = output;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+
+    await showAlert(`${allQuestions.length} سوال کپی شد.\n\nقالب کپی‌شده با بخش «افزودن دسته‌جمعی سوالات» سازگار است.`, "کپی شد");
+  } catch (e) {
+    await showAlert(e.message || "کپی سوالات انجام نشد.", "خطا");
+  }
 }
 
 async function deleteAllQuestionsForSelectedCourse() {
