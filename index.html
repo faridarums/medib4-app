@@ -3789,7 +3789,10 @@ let currentCourse=null;
 
 let currentQuestions=[];
 
-const GENDER_SPLIT_COURSES=["islamic_thought_1","family_f"];
+function isGenderSplitCourse(courseId){
+    const course=courses.find(c=>c.id===courseId);
+    return !!course && Number(course.gender_split)===1;
+}
 
 let currentGender=null;
 
@@ -4912,7 +4915,7 @@ function getRandomQuestions(courseId){
 
     let bank = questionBanks[courseId] || [];
 
-    if(GENDER_SPLIT_COURSES.includes(courseId)){
+    if(isGenderSplitCourse(courseId)){
 
         bank = bank.filter(
             q => q.gender === currentGender
@@ -5355,7 +5358,7 @@ function goBack(){
             previous="courses";
             break;
         case "course":
-            previous=GENDER_SPLIT_COURSES.includes(currentCourse) && currentGender
+            previous=isGenderSplitCourse(currentCourse) && currentGender
                 ? "genderSelect"
                 : "courses";
             break;
@@ -5840,7 +5843,7 @@ function openCourse(courseId){
         }
     });
 
-    if(GENDER_SPLIT_COURSES.includes(courseId)){
+    if(isGenderSplitCourse(courseId)){
 
         currentGender=null;
 
@@ -6349,7 +6352,7 @@ function startExam(courseId,mode){
     let bank=
         questionBanks[courseId]||[];
 
-    if(GENDER_SPLIT_COURSES.includes(courseId)){
+    if(isGenderSplitCourse(courseId)){
 
         bank=
             bank.filter(

@@ -94,6 +94,16 @@ button{border:0;cursor:pointer;}
 .row input,.row select,.row textarea{flex:1;min-width:140px;height:44px;border-radius:12px;border:1px solid var(--border);background:var(--bg-secondary);padding:0 12px;font-size:13px;outline:none;}
 .row textarea{height:70px;padding:10px 12px;resize:vertical;}
 .row input:focus,.row select:focus,.row textarea:focus{border-color:var(--purple);}
+.row select{
+  appearance:none;-webkit-appearance:none;
+  color-scheme:dark;
+  background-color:#100b1d;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23c4b5fd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:12px center;padding-left:36px;
+}
+.row select option{background:#171026;color:#f8f7ff;}
+.split-course-toggle{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;margin:4px 0 14px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:rgba(255,255,255,.025);}
+.split-course-toggle input{width:17px;height:17px;accent-color:var(--purple);flex:none;}
 .opt-row{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
 .opt-row input[type=radio]{accent-color:var(--purple);width:18px;height:18px;flex:none;}
 .opt-row input[type=text]{flex:1;height:40px;border-radius:10px;border:1px solid var(--border);background:var(--bg-secondary);padding:0 10px;font-size:13px;outline:none;}
@@ -477,6 +487,7 @@ async function renderCoursesTab(el) {
         <input id="newCourseTitle" placeholder="عنوان درس">
         <input id="newCourseIcon" placeholder="آیکون lucide (اختیاری، مثلاً book-open)">
       </div>
+      <label class="split-course-toggle"><input type="checkbox" id="newCourseGenderSplit"> این درس برای خواهران و برادران بخش جداگانه داشته باشد</label>
       <button class="btn btn-add" onclick="addCourse()">افزودن درس</button>
     </div>
 
@@ -486,7 +497,7 @@ async function renderCoursesTab(el) {
         <div class="item">
           <div class="item-main">
             <div class="item-title">${escapeHTML(c.title)}</div>
-            <div class="item-sub">ترم: ${escapeHTML(selectedTerm?.title || c.term_id || "ترم ۲")} · آیکون: ${escapeHTML(c.icon||'-')}</div>
+            <div class="item-sub">ترم: ${escapeHTML(selectedTerm?.title || c.term_id || "ترم ۲")} · آیکون: ${escapeHTML(c.icon||'-')} · ${c.gender_split ? 'تفکیک خواهران/برادران' : 'یک بانک سوال مشترک'}</div>
           </div>
           <div class="item-actions">
             <button class="icon-btn" onclick="editCoursePrompt('${escapeHTML(c.id)}')"><i data-lucide="pencil"></i></button>
@@ -511,7 +522,7 @@ async function addCourse() {
   const id = generateId("c");
   await api("/api/admin/courses", {
     method: "POST",
-    body: JSON.stringify({ id, title, icon, term_id: selectedTermFilter })
+    body: JSON.stringify({ id, title, icon, term_id: selectedTermFilter, gender_split: document.getElementById("newCourseGenderSplit").checked })
   });
   renderTabContent();
 }
@@ -524,6 +535,9 @@ async function editCoursePrompt(id) {
   const icon = await showPrompt("آیکون جدید (lucide):", c.icon || "", { title: "ویرایش درس" });
   if (icon === null) return;
 
+  const splitAnswer = await showPrompt("تفکیک خواهران و برادران فعال باشد؟ (بله/خیر)", c.gender_split ? "بله" : "خیر", { title: "گروه‌بندی درس" });
+  if (splitAnswer === null) return;
+  const gender_split = ["بله","yes","y","1"].includes(splitAnswer.trim().toLowerCase());
   const termOptions = termsCache.map((t, i) => `${i + 1}. ${t.title}`).join("\n");
   const currentIndex = Math.max(0, termsCache.findIndex(t => t.id === (c.term_id || "term_2")));
   const termNumber = await showPrompt(
@@ -537,7 +551,7 @@ async function editCoursePrompt(id) {
 
   await api("/api/admin/courses/" + encodeURIComponent(id), {
     method: "PUT",
-    body: JSON.stringify({ title, icon, term_id: termsCache[termIndex].id })
+    body: JSON.stringify({ title, icon, term_id: termsCache[termIndex].id, gender_split })
   });
   renderTabContent();
 }
@@ -605,9 +619,13 @@ async function renderQuestionsTab(el) {
         <button type="button" class="btn ${bulkMode==='json'?'btn-add':'btn-ghost'}" onclick="setBulkMode('json')" style="flex:1;">JSON پیشرفته</button>
       </div>
       <div class="row">
-        <select id="bulkQCourse">
+        <select id="bulkQCourse" onchange="onBulkQCourseChange(this.value)">
           ${coursesCache.map(c => `<option value="${c.id}">${escapeHTML(c.title)}</option>`).join("")}
         </select>
+      </div>
+
+      <div class="row" id="bulkQGenderRow" style="display:none;">
+        <select id="bulkQGender"><option value="f">خواهران</option><option value="m">برادران</option></select>
       </div>
 
       ${bulkMode === 'text' ? `
@@ -652,7 +670,7 @@ async function renderQuestionsTab(el) {
         <div class="item">
           <div class="item-main">
             <div class="item-title">${escapeHTML(q.question)}</div>
-            <div class="item-sub">دوره: ${escapeHTML(q.course_id)}${q.gender?(' — گروه: '+(q.gender==='f'?'خواهران':'برادران')):''}</div>
+            <div class="item-sub">دوره: ${escapeHTML(q.course_id)}${q.gender?(' — گروه: '+(q.gender==='f'?'خواهران':'برادران')):' — مشترک'}</div>
             <div class="q-options-view">
               ${q.options.map((o,i) => `${i===q.answer?'<span class="correct">✓ </span>':'• '}${escapeHTML(o)}`).join("<br>")}
             </div>
@@ -666,14 +684,22 @@ async function renderQuestionsTab(el) {
     </div>
   `;
   onNewQCourseChange(document.getElementById("newQCourse").value);
+  onBulkQCourseChange(document.getElementById("bulkQCourse")?.value);
 }
 
-const GENDER_SPLIT_COURSES = ["islamic_thought_1", "family_f"];
+function isGenderSplitCourse(courseId) {
+  return !!coursesCache.find(c => c.id === courseId && Number(c.gender_split) === 1);
+}
 
 function onNewQCourseChange(courseId) {
   const row = document.getElementById("newQGenderRow");
   if (!row) return;
-  row.style.display = GENDER_SPLIT_COURSES.includes(courseId) ? "flex" : "none";
+  row.style.display = isGenderSplitCourse(courseId) ? "flex" : "none";
+}
+
+function onBulkQCourseChange(courseId) {
+  const row = document.getElementById("bulkQGenderRow");
+  if (row) row.style.display = isGenderSplitCourse(courseId) ? "flex" : "none";
 }
 
 function onCourseFilterChange(v) {
@@ -730,7 +756,7 @@ async function addQuestion() {
   const answer = Number(document.querySelector('input[name=newQAnswer]:checked').value);
   const explanation = document.getElementById("newQExplanation").value.trim();
   if (!question || options.some(o => !o)) return showAlert("متن سوال و هر ۴ گزینه الزامی هستند.");
-  const gender = GENDER_SPLIT_COURSES.includes(course_id)
+  const gender = isGenderSplitCourse(course_id)
     ? document.getElementById("newQGender").value
     : null;
   const id = generateId("q");
@@ -885,6 +911,12 @@ async function addQuestionsBulk() {
     }
   }
 
+  if (isGenderSplitCourse(course_id)) {
+    const gender = document.getElementById("bulkQGender").value;
+    list = list.map(q => ({ ...q, gender }));
+  } else {
+    list = list.map(q => ({ ...q, gender: null }));
+  }
   const confirmed = await showConfirm(list.length + " سوال به این دوره اضافه بشه؟", { title: "افزودن دسته‌جمعی", confirmLabel: "اضافه کن" });
   if (!confirmed) return;
   try {
@@ -916,7 +948,7 @@ async function editQuestion(id) {
   const explanation = await showPrompt("توضیح پاسخ (اختیاری):", q.explanation || "", { title: "ویرایش سوال" });
   if (explanation === null) return;
   let gender = q.gender || null;
-  if (GENDER_SPLIT_COURSES.includes(q.course_id)) {
+  if (isGenderSplitCourse(q.course_id)) {
     const g = await showPrompt("گروه (f = خواهران, m = برادران):", gender || "f", { title: "ویرایش سوال" });
     if (g === null) return;
     gender = (g === "m") ? "m" : "f";
